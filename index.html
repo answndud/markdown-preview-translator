@@ -116,7 +116,11 @@
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 12px;
-            flex: 1;
+            /* Leave a calm margin around the panes while keeping most of the
+               screen for reading; cap the width so lines stay readable. */
+            width: min(88%, 1600px);
+            height: 92%;
+            margin: auto;
             min-height: 0;
         }
 
@@ -545,6 +549,8 @@
             .editor-container {
                 grid-template-columns: 1fr;
                 grid-template-rows: repeat(2, 1fr);
+                width: 100%;
+                height: 100%;
             }
         }
 
