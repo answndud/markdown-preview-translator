@@ -1,0 +1,1497 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Markdown Preview Translator - 마크다운 미리보기 + 영어 번역</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&family=Noto+Sans+KR:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <!-- Highlight.js for code syntax -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css" id="hljs-theme-light" integrity="sha384-eFTL69TLRZTkNfYZOLM+G04821K1qZao/4QLJbet1pP4tcF+fdXq/9CdqAbWRl/L" crossorigin="anonymous">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" id="hljs-theme-dark" integrity="sha384-wH75j6z1lH97ZOpMOInqhgKzFkAInZPPSPlZpYKYTOqsaizPvhQZmAtLcPKXpLyH" crossorigin="anonymous" disabled>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js" integrity="sha384-F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp" crossorigin="anonymous"></script>
+    <!-- Marked.js for Markdown parsing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.0/marked.min.js" integrity="sha384-NNQgBjjuhtXzPmmy4gurS5X7P4uTt1DThyevz4Ua0IVK5+kazYQI1W27JHjbbxQz" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked-gfm-heading-id@3.2.0/lib/index.umd.js" integrity="sha384-45yVXxIjcuCyLB7Bfn9mfvlCNOv0HsL0S/+DFSrD9tazdxe3wLg9GzuRB8wfLm8Q" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked-footnote@1.2.4/dist/index.umd.js" integrity="sha384-zv7ONrAM78tHRNI92NXePUyXhJZsm8rOVU4vBq+06ZoXrieqD4NrLIm6SaarVZWO" crossorigin="anonymous"></script>
+    <!-- DOMPurify sanitizes rendered Markdown before it reaches the page -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.2.6/purify.min.js" integrity="sha384-JEyTNhjM6R1ElGoJns4U2Ln4ofPcqzSsynQkmEc/KGy6336qAZl70tDLufbkla+3" crossorigin="anonymous"></script>
+    <!-- KaTeX for LaTeX math (parsed before Markdown escapes are consumed) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" integrity="sha384-5TcZemv2l/9On385z///+d7MSYlvIEw9FuZTIdZ14vJLqWphw7e7ZPuOiCHJcFCP" crossorigin="anonymous">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js" integrity="sha384-cMkvdD8LoxVzGF/RPUKAcvmm49FQ0oxwDF3BGKtDXcEc+T1b2N+teh/OJfpU0jr6" crossorigin="anonymous"></script>
+    <script>
+        (() => {
+            const theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+            document.documentElement.dataset.theme = theme;
+            document.documentElement.style.colorScheme = theme;
+            document.getElementById('hljs-theme-light').disabled = theme === 'dark';
+            document.getElementById('hljs-theme-dark').disabled = theme !== 'dark';
+        })();
+    </script>
+    <style>
+        .math-block {
+            margin: 1em 0;
+            overflow-x: auto;
+            overflow-y: hidden;
+        }
+
+        .math-block .katex-display {
+            margin: 0.5em 0;
+        }
+
+        /* Browser-like colors; buttons keep the native (buttonface) look. */
+        :root {
+            color-scheme: light;
+            --bg-primary: white;
+            --bg-secondary: white;
+            --bg-card: white;
+            --bg-editor: white;
+            --accent-primary: #555;
+            --accent-secondary: #333;
+            --text-primary: black;
+            --text-secondary: black;
+            --text-muted: #555;
+            --border-color: #888;
+            --code-bg: #f3f3f3;
+            --blockquote-border: #888;
+            --link-color: #0000ee;
+            --table-border: #888;
+            --table-alt-bg: white;
+            --overlay-bg: rgba(255, 255, 255, 0.8);
+        }
+
+        :root[data-theme="dark"] {
+            color-scheme: dark;
+            --bg-primary: #161616;
+            --bg-secondary: #161616;
+            --bg-card: #161616;
+            --bg-editor: #161616;
+            --accent-primary: #bbb;
+            --accent-secondary: #eee;
+            --text-primary: #eee;
+            --text-secondary: #eee;
+            --text-muted: #bbb;
+            --border-color: #888;
+            --code-bg: #262626;
+            --blockquote-border: #888;
+            --link-color: #9bbcff;
+            --table-border: #888;
+            --table-alt-bg: #161616;
+            --overlay-bg: rgba(22, 22, 22, 0.8);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+            transition: background 0.3s ease, color 0.3s ease;
+        }
+
+        .container {
+            padding: 12px;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Buttons keep the browser's native background, border and color. */
+        .panel-btn, .code-copy-btn {
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            font-size: 0.85rem;
+            font-weight: 400;
+            line-height: 1.25;
+        }
+
+/* Editor Layout */
+        .editor-container {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+            flex: 1;
+            min-height: 0;
+        }
+
+        /* The raw Markdown editor is not shown: content comes from templates
+           and dropped files. The textarea stays in the DOM as the document
+           source for rendering, autosave and MD copy/save. */
+        #editor-panel { display: none; }
+
+        .panel {
+            display: flex;
+            flex-direction: column;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 0;
+            overflow: hidden;
+            transition: background-color 0.3s ease, border-color 0.3s ease;
+        }
+
+        .panel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 16px;
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border-color);
+            flex-shrink: 0;
+            transition: background-color 0.3s ease, border-color 0.3s ease;
+        }
+
+        .panel-title {
+            font-size: 0.85rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .translate-status {
+            color: var(--text-muted);
+            font-weight: 400;
+        }
+        .translate-status:empty { display: none; }
+
+        #editor-panel .panel-header { gap: 12px; }
+        #editor-panel .panel-title { flex: 1; min-width: 0; }
+        #editor-panel .panel-actions { flex-shrink: 0; }
+        .document-name {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .panel-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .panel-btn {
+            padding: 4px 8px;
+            border-radius: 0;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .action-btn:focus-visible, .panel-btn:focus-visible, .font-size-btn:focus-visible,
+        .editor:focus-visible, .code-copy-btn:focus-visible, .template-item:focus-visible {
+            outline: auto;
+            outline-offset: 2px;
+        }
+
+        /* Editor */
+        .editor {
+            flex: 1;
+            width: 100%;
+            padding: 20px;
+            background: var(--bg-editor);
+            border: none;
+            resize: none;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.9rem;
+            line-height: 1.7;
+            color: var(--text-primary);
+            outline: none;
+            transition: background-color 0.3s ease, color 0.3s ease;
+        }
+
+        .editor::placeholder {
+            color: var(--text-muted);
+        }
+
+        /* Preview */
+        .preview {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            min-width: 0;
+            overflow-wrap: anywhere;
+            background: var(--bg-card);
+            font-size: 1rem;
+            font-weight: 400;
+            line-height: 1.87;
+            transition: background-color 0.3s ease, color 0.3s ease;
+        }
+
+        /* GitHub Flavored Markdown Styles */
+        .preview h1, .preview h2, .preview h3,
+        .preview h4, .preview h5, .preview h6 {
+            margin-top: 24px;
+            margin-bottom: 16px;
+            font-weight: 600;
+            line-height: 1.25;
+            color: var(--text-primary);
+        }
+
+        .preview h1 a, .preview h2 a, .preview h3 a,
+        .preview h4 a, .preview h5 a, .preview h6 a {
+            color: var(--link-color);
+        }
+
+        .preview h1 {
+            font-family: inherit;
+            font-size: 1.75em;
+            padding-bottom: 0.3em;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .preview h2 {
+            font-size: 1.3em;
+            padding-bottom: 0.3em;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .preview h3 { font-size: 1.15em; }
+        .preview h4 { font-size: 1em; }
+        .preview h5 { font-size: 0.875em; }
+        .preview h6 { font-size: 0.85em; color: var(--text-primary); }
+
+        .preview p {
+            margin: 0 0 1em;
+            line-height: inherit;
+        }
+
+        .preview a {
+            color: var(--link-color);
+            text-decoration: underline;
+        }
+
+        .preview strong {
+            font-weight: 600;
+        }
+
+        .preview em {
+            font-style: italic;
+        }
+
+        .preview del {
+            text-decoration: line-through;
+            color: var(--text-muted);
+        }
+
+        .preview ul, .preview ol {
+            margin: 0 0 1em;
+            padding-left: 1.5em;
+        }
+
+        .preview :is(ul, ol) :is(ul, ol) {
+            margin-top: 0;
+            margin-bottom: 0;
+        }
+
+        .preview li {
+            margin-bottom: 0;
+            line-height: inherit;
+        }
+
+        .preview li + li {
+            margin-top: 0.25em;
+        }
+
+        /* Checkboxes */
+        .preview input[type="checkbox"] {
+            margin-right: 8px;
+            vertical-align: middle;
+        }
+
+        .preview li.task-list-item {
+            list-style: none;
+            margin-left: -1.5em;
+        }
+
+        /* Blockquote */
+        .preview blockquote {
+            margin: 0 0 1em;
+            padding: 0 1em;
+            color: var(--text-secondary);
+            border-left: 4px solid var(--blockquote-border);
+        }
+
+        .preview blockquote > :last-child {
+            margin-bottom: 0;
+        }
+
+        .preview .markdown-alert {
+            padding: 0.5em 1em;
+            border-left-color: var(--link-color);
+        }
+
+        .preview .markdown-alert-title {
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: var(--link-color);
+        }
+
+        .preview .markdown-alert > :first-child { margin-top: 0; }
+        .preview .markdown-alert > :last-child { margin-bottom: 0; }
+
+        .preview .markdown-alert.markdown-alert-warning,
+        .preview .markdown-alert.markdown-alert-caution {
+            border-left-color: #b7791f;
+        }
+
+        .preview .footnotes {
+            margin-top: 24px;
+            padding-top: 12px;
+            border-top: 1px solid var(--border-color);
+            font-size: 0.85em;
+        }
+
+        .preview .footnotes .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+            white-space: nowrap;
+            border: 0;
+        }
+
+        .preview .footnotes p { margin-bottom: 0.4em; }
+        .preview sup { line-height: 0; }
+        .preview :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 16px; }
+
+        /* Code */
+        .preview code {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85em;
+            padding: 0.2em 0.4em;
+            background: var(--code-bg);
+            border-radius: 0;
+            color: var(--text-primary);
+        }
+
+        .preview pre {
+            margin: 0 0 1em;
+            padding: 1em;
+            font-size: 0.85em;
+            line-height: 1.45;
+            background: var(--code-bg);
+            border-radius: 0;
+            overflow-x: auto;
+            border: 1px solid var(--border-color);
+            position: relative;
+        }
+
+        .preview pre code {
+            padding: 0;
+            background: transparent;
+            font-size: 1em;
+            line-height: inherit;
+        }
+
+        /* Table */
+        .preview .table-scroll {
+            max-width: 100%;
+            overflow-x: auto;
+            margin: 0 0 1em;
+        }
+
+        .preview table {
+            width: max-content;
+            max-width: 100%;
+            overflow-wrap: normal;
+            margin: 0;
+            font-size: 1em;
+            line-height: inherit;
+            border-collapse: collapse;
+            border-spacing: 0;
+        }
+
+        .preview th, .preview td {
+            padding: 0.375em 0.8125em;
+            border: 1px solid var(--table-border);
+            text-align: left;
+        }
+
+        .preview :is(th, td)[align="center"] { text-align: center; }
+        .preview :is(th, td)[align="right"] { text-align: right; }
+        .preview th > :last-child, .preview td > :last-child { margin-bottom: 0; }
+
+        .preview th {
+            background: var(--bg-secondary);
+            font-weight: 600;
+        }
+
+        .preview tr:nth-child(even) {
+            background: var(--table-alt-bg);
+        }
+
+        /* Horizontal Rule */
+        .preview hr {
+            margin: 24px 0;
+            height: 0.25em;
+            border: 0;
+            background: #e3e4e8;
+        }
+        :root[data-theme="dark"] .preview hr { background: #30363d; }
+
+        /* Image */
+        .preview img {
+            max-width: 100%;
+            height: auto;
+            border-radius: 0;
+            vertical-align: middle;
+        }
+
+        /* Drag & drop markdown import */
+        .drop-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 5000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            background: var(--overlay-bg);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease;
+        }
+
+        body.drag-over .drop-overlay {
+            opacity: 1;
+        }
+
+        .drop-overlay-content {
+            width: min(520px, 100%);
+            padding: 42px 32px;
+            border: 2px dashed var(--accent-primary);
+            border-radius: 0;
+            background: var(--bg-card);
+            text-align: center;
+        }
+
+        .drop-overlay-icon {
+            display: block;
+            margin-bottom: 14px;
+            font-size: 2.7rem;
+        }
+
+        .drop-overlay-title {
+            margin-bottom: 8px;
+            color: var(--text-primary);
+            font-size: 1.15rem;
+            font-weight: 600;
+        }
+
+        .drop-overlay-description {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+            line-height: 1.6;
+        }
+
+        .visually-hidden {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            margin: -1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+            white-space: nowrap;
+        }
+
+        .render-error {
+            margin: 0 0 1em;
+            color: var(--text-primary);
+        }
+
+        /* Toast */
+        .toast {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--bg-card);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+            padding: 12px 24px;
+            border-radius: 0;
+            font-size: 0.9rem;
+            z-index: 9999;
+            animation: slideUp 0.3s ease;
+        }
+
+        .toast.toast-top {
+            top: 30px;
+            bottom: auto;
+            animation: slideDown 0.3s ease;
+        }
+
+        @keyframes slideDown {
+            from { opacity: 0; transform: translateX(-50%) translateY(-20px); }
+            to { opacity: 1; transform: translateX(-50%) translateY(0); }
+        }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateX(-50%) translateY(20px); }
+            to { opacity: 1; transform: translateX(-50%) translateY(0); }
+        }
+
+        /* Responsive */
+        @media (max-width: 900px) {
+            .editor-container {
+                grid-template-columns: 1fr;
+                grid-template-rows: repeat(2, 1fr);
+            }
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--bg-secondary);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border-color);
+            border-radius: 0;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--text-muted);
+        }
+
+        /* Code block copy button */
+        .code-copy-btn {
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            padding: 3px 7px;
+            border-radius: 0;
+            cursor: pointer;
+            font-size: 0.75rem;
+            transition: all 0.2s ease;
+            opacity: 0;
+            z-index: 1;
+        }
+
+        .preview pre:hover .code-copy-btn,
+        .preview pre:focus-within .code-copy-btn {
+            opacity: 1;
+        }
+
+        /* Touch screens have no hover, so keep the button visible there. */
+        @media (hover: none) {
+            .code-copy-btn { opacity: 1; }
+        }
+
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="editor-container">
+            <!-- Editor Panel -->
+            <div class="panel" id="editor-panel">
+                <div class="panel-header">
+                    <div class="panel-title">
+                        <span class="document-name" id="document-name" title="제목 없는 문서">제목 없는 문서</span>
+                    </div>
+                    <div class="panel-actions">
+                    </div>
+                </div>
+                <textarea class="editor" id="editor" aria-label="마크다운 편집기" aria-describedby="editor-help" placeholder="마크다운을 입력하세요...
+
+# 제목
+**굵게**, *기울임*, ~~취소선~~
+
+- 목록 1
+- 목록 2
+
+> 인용문
+
+\`코드\` 또는 코드 블록
+
+| 표 | 예제 |
+|---|---|
+| A | B |
+
+- [x] 완료된 할일
+- [ ] 미완료 할일"></textarea>
+                <p class="visually-hidden" id="editor-help">Tab은 들여쓰기, Shift+Tab은 내어쓰기입니다. 편집기에서 나가려면 Esc를 누른 뒤 Tab을 누르세요.</p>
+            </div>
+
+            <!-- Preview Panel -->
+            <div class="panel" id="preview-panel">
+                <div class="panel-header">
+                    <div class="panel-title">
+                        <span class="document-name" id="preview-document-name" title="제목 없는 문서">제목 없는 문서</span>
+                    </div>
+                </div>
+                <div class="preview" id="preview"></div>
+            </div>
+
+            <!-- Translated Panel (rendered preview translated to English) -->
+            <div class="panel" id="translated-panel">
+                <div class="panel-header">
+                    <div class="panel-title">
+                        <span>English</span>
+                        <span class="translate-status" id="translate-status" role="status"></span>
+                    </div>
+                    <div class="panel-actions">
+                        <button class="panel-btn" id="retranslate-btn" type="button" title="번역 캐시를 비우고 다시 번역">다시 번역</button>
+                    </div>
+                </div>
+                <div class="preview" id="translated" lang="en"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="visually-hidden" id="toast-live" role="status" aria-live="polite"></div>
+
+    <div class="drop-overlay" id="drop-overlay" aria-hidden="true">
+        <div class="drop-overlay-content">
+            <span class="drop-overlay-icon"></span>
+            <div class="drop-overlay-title">Markdown 파일을 놓으면 바로 열립니다</div>
+            <div class="drop-overlay-description">.md, .markdown 파일을 읽어 원본과 영어 번역본으로 바로 보여 줍니다.</div>
+        </div>
+    </div>
+
+    <script>
+        // localStorage can throw (private mode, blocked storage, quota exceeded).
+        // Keys are prefixed so this app does not share data with markdown-preview
+        // when both are served from the same GitHub Pages origin.
+        const STORAGE_PREFIX = 'mpt-';
+        function storageGet(key) {
+            try { return localStorage.getItem(STORAGE_PREFIX + key); } catch (e) { return null; }
+        }
+        function storageSet(key, value) {
+            try { localStorage.setItem(STORAGE_PREFIX + key, value); return true; } catch (e) { return false; }
+        }
+        function storageRemove(key) {
+            try { localStorage.removeItem(STORAGE_PREFIX + key); } catch (e) { /* ignore */ }
+        }
+
+        function escapeHtml(text) {
+            return String(text).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+        }
+
+        // Math is emitted as a placeholder holding the TeX source and rendered by
+        // KaTeX after sanitizing, so DOMPurify never has to allow KaTeX markup.
+        function renderMath(token) {
+            const tag = token.type === 'blockMath' ? 'div' : 'span';
+            const cls = token.type === 'blockMath' ? ' class="math-block"' : '';
+            return `<${tag}${cls} data-math="${escapeHtml(token.text)}" data-display="${token.displayMode}">${escapeHtml(token.raw.trim())}</${tag}>`;
+        }
+
+        function renderMathPlaceholders(root) {
+            if (typeof katex === 'undefined') return;
+            root.querySelectorAll('[data-math]').forEach(el => {
+                let rendered;
+                try {
+                    rendered = katex.renderToString(el.dataset.math, {
+                        displayMode: el.dataset.display === 'true',
+                        throwOnError: false,
+                        trust: false
+                    });
+                } catch (e) {
+                    return; // keep the TeX source as text
+                }
+                if (el.classList.contains('math-block')) {
+                    el.innerHTML = rendered;
+                    el.removeAttribute('data-math');
+                    el.removeAttribute('data-display');
+                } else {
+                    const template = document.createElement('template');
+                    template.innerHTML = rendered;
+                    el.replaceWith(template.content);
+                }
+            });
+        }
+
+        // Tokenize math before Markdown can consume LaTeX backslashes or underscores.
+        // Code spans and fenced blocks keep Marked's normal literal rendering.
+        const mathExtensions = [
+            {
+                name: 'blockMath',
+                level: 'block',
+                start(src) { return src.search(/(?:^|\n) {0,3}(?:\$\$|\\\[)/); },
+                tokenizer(src) {
+                    const match = /^(?: {0,3}\$\$([\s\S]+?)\$\$| {0,3}\\\[([\s\S]+?)\\\])[ \t]*(?:\n|$)/.exec(src);
+                    if (match) {
+                        return { type: 'blockMath', raw: match[0], text: (match[1] ?? match[2]).trim(), displayMode: true };
+                    }
+                },
+                renderer(token) { return `${renderMath(token)}\n`; }
+            },
+            {
+                name: 'inlineMath',
+                level: 'inline',
+                start(src) { return src.search(/\$|\\\(/); },
+                tokenizer(src) {
+                    const match = /^(?:\$\$([^\n]+?)\$\$|\$(?!\$)(\S(?:[^$\n]*?\S)?)\$(?!\d)|\\\(([^\n]+?)\\\))/.exec(src);
+                    if (match) {
+                        return { type: 'inlineMath', raw: match[0], text: match[1] ?? match[2] ?? match[3], displayMode: match[1] !== undefined };
+                    }
+                },
+                renderer: renderMath
+            }
+        ];
+
+        // Libraries come from CDNs; keep the editor usable if any of them failed.
+        const hasMarked = typeof marked !== 'undefined';
+        const hasPurify = typeof DOMPurify !== 'undefined' && DOMPurify.isSupported;
+        const missingLibraries = [
+            !hasMarked && 'Marked',
+            !hasPurify && 'DOMPurify',
+            typeof hljs === 'undefined' && 'Highlight.js',
+            typeof katex === 'undefined' && 'KaTeX',
+            typeof markedGfmHeadingId === 'undefined' && 'marked-gfm-heading-id',
+            typeof markedFootnote === 'undefined' && 'marked-footnote'
+        ].filter(Boolean);
+
+        // Configure Marked.js for GFM (v12 API)
+        if (hasMarked) {
+            marked.use({
+                gfm: true,
+                breaks: true,
+                extensions: mathExtensions
+            });
+            if (typeof markedGfmHeadingId !== 'undefined') marked.use(markedGfmHeadingId.gfmHeadingId());
+            if (typeof markedFootnote !== 'undefined') marked.use(markedFootnote());
+        }
+
+        // Rendered Markdown is untrusted (it can contain raw HTML and is restored
+        // from localStorage on reload), so it always goes through DOMPurify.
+        // SANITIZE_DOM is off so heading ids such as "links" or "title" survive;
+        // `name` is dropped instead, which is what document clobbering relies on.
+        // Forms are dropped so a document cannot post data anywhere.
+        const PURIFY_CONFIG = { SANITIZE_DOM: false, FORBID_TAGS: ['form'], FORBID_ATTR: ['name', 'formaction'] };
+        if (hasPurify) {
+            DOMPurify.addHook('afterSanitizeAttributes', node => {
+                if (node.tagName !== 'A' || !node.hasAttribute('href')) return;
+                let url;
+                try { url = new URL(node.getAttribute('href'), location.href); } catch (e) { return; }
+                if (/^https?:$/.test(url.protocol) && url.origin !== location.origin) {
+                    node.setAttribute('target', '_blank');
+                    node.setAttribute('rel', 'noopener noreferrer');
+                }
+            });
+        }
+
+        // Editor & Preview
+        const html = document.documentElement;
+        const editor = document.getElementById('editor');
+        const documentName = document.getElementById('document-name');
+        function setDocumentName(name) {
+            const label = name || '제목 없는 문서';
+            documentName.textContent = label;
+            documentName.title = label;
+            const previewDocumentName = document.getElementById('preview-document-name');
+            previewDocumentName.textContent = label;
+            previewDocumentName.title = label;
+            if (name) storageSet('markdown-filename', name);
+            else storageRemove('markdown-filename');
+        }
+        const preview = document.getElementById('preview');
+        const translated = document.getElementById('translated');
+        // Keep the original and the translation at the same scroll progress.
+        // The pane being scrolled leads; scroll events from the pane it moves
+        // are ignored until scrolling has been idle briefly, so nothing echoes back.
+        const scrollGroup = [preview, translated];
+        let scrollLeader = null;
+        let scrollLeaderTimer = null;
+        function syncScroll(source) {
+            if (scrollLeader && scrollLeader !== source) return;
+            scrollLeader = source;
+            clearTimeout(scrollLeaderTimer);
+            scrollLeaderTimer = setTimeout(() => { scrollLeader = null; }, 150);
+
+            const sourceRange = source.scrollHeight - source.clientHeight;
+            if (sourceRange <= 0) return;
+            const progress = Math.max(0, Math.min(1, source.scrollTop / sourceRange));
+            scrollGroup.forEach(target => {
+                if (target === source) return;
+                const next = progress * Math.max(0, target.scrollHeight - target.clientHeight);
+                if (Math.abs(target.scrollTop - next) >= 1) target.scrollTop = next;
+            });
+        }
+        scrollGroup.forEach(pane => pane.addEventListener('scroll', () => syncScroll(pane)));
+        const dropOverlay = document.getElementById('drop-overlay');
+
+        let previewTimer = null;
+        let saveFailed = false;
+
+        function renderPreviewHtml(markdown) {
+            if (!hasMarked || !hasPurify) {
+                // Never insert unsanitized HTML: show the source as plain text.
+                const message = document.createElement('p');
+                message.className = 'render-error';
+                message.textContent = `렌더링 라이브러리(${missingLibraries.filter(name => name === 'Marked' || name === 'DOMPurify').join(', ')})를 불러오지 못해 원문을 표시합니다. 네트워크를 확인한 뒤 새로고침하세요.`;
+                const source = document.createElement('pre');
+                source.textContent = markdown;
+                preview.replaceChildren(message, source);
+                return;
+            }
+            preview.innerHTML = DOMPurify.sanitize(marked.parse(markdown), PURIFY_CONFIG);
+            renderMathPlaceholders(preview);
+        }
+
+        function updatePreview() {
+            clearTimeout(previewTimer);
+            previewTimer = null;
+            const markdown = editor.value;
+            renderPreviewHtml(markdown);
+
+            preview.querySelectorAll('table').forEach(table => {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'table-scroll';
+                wrapper.tabIndex = 0;
+                wrapper.setAttribute('role', 'region');
+                wrapper.setAttribute('aria-label', '표 (가로 스크롤 가능)');
+                table.before(wrapper);
+                wrapper.appendChild(table);
+            });
+
+            // GitHub alerts are a blockquote whose first line is an alert marker.
+            preview.querySelectorAll('blockquote').forEach(quote => {
+                const paragraph = quote.firstElementChild;
+                const first = paragraph?.firstChild;
+                if (paragraph?.tagName !== 'P' || first?.nodeType !== Node.TEXT_NODE) return;
+                const match = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\n|$)/.exec(first.textContent);
+                if (!match) return;
+                first.textContent = first.textContent.slice(match[0].length);
+                if (!first.textContent) {
+                    first.remove();
+                    if (paragraph.firstChild?.nodeName === 'BR') paragraph.firstChild.remove();
+                }
+                if (!paragraph.hasChildNodes()) paragraph.remove();
+                quote.classList.add('markdown-alert', `markdown-alert-${match[1].toLowerCase()}`);
+                const title = document.createElement('p');
+                title.className = 'markdown-alert-title';
+                title.textContent = match[1][0] + match[1].slice(1).toLowerCase();
+                quote.prepend(title);
+            });
+
+            // Re-highlight code blocks + add copy buttons
+            if (typeof hljs !== 'undefined') {
+                preview.querySelectorAll('pre code').forEach(block => {
+                    hljs.highlightElement(block);
+                });
+            }
+
+            // Task list item class (marked v12 doesn't add it automatically)
+            preview.querySelectorAll('li input[type="checkbox"]').forEach(checkbox => {
+                checkbox.closest('li').classList.add('task-list-item');
+            });
+            addCopyButtons(preview);
+
+            // Save to localStorage; report a failure once instead of on every keystroke.
+            if (storageSet('markdown-content', markdown)) {
+                saveFailed = false;
+            } else if (!saveFailed) {
+                saveFailed = true;
+                showToast('자동 저장에 실패했습니다 (저장 공간 부족 또는 차단됨)');
+            }
+
+            scheduleTranslation();
+        }
+
+        function addCopyButtons(root) {
+            root.querySelectorAll('pre').forEach(pre => {
+                if (pre.querySelector('.code-copy-btn')) return;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'code-copy-btn';
+                btn.textContent = '복사';
+                btn.setAttribute('aria-label', '코드 복사');
+                btn.addEventListener('click', () => {
+                    const code = pre.querySelector('code');
+                    copyText(code ? code.textContent : pre.textContent).then(() => {
+                        btn.textContent = '복사됨';
+                    }, () => {
+                        btn.textContent = '복사 실패';
+                        showToast('클립보드에 복사하지 못했습니다');
+                    }).finally(() => {
+                        setTimeout(() => { btn.textContent = '복사'; }, 1500);
+                    });
+                });
+                pre.appendChild(btn);
+            });
+        }
+
+        // --- English translation of the rendered preview ---
+        // The sanitized, post-processed preview DOM is cloned and only its text
+        // nodes are translated, so Markdown structure, code and math stay intact.
+        // Uses Google's free, unofficial "gtx" endpoint: no sign-up needed, but it
+        // may be rate limited or blocked at any time.
+        const TRANSLATE_URL = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t';
+        const TRANSLATE_SKIP = 'pre, code, .katex, .math-block, [data-math], script, style';
+        const TRANSLATE_BATCH_CHARS = 1800;
+        const TRANSLATE_CONCURRENCY = 3;
+        const translationCache = new Map();
+        const translateStatus = document.getElementById('translate-status');
+        let translateTimer = null;
+        let translateGeneration = 0;
+
+        function scheduleTranslation(delay = 1000) {
+            clearTimeout(translateTimer);
+            translateTimer = setTimeout(translatePreview, delay);
+        }
+
+        async function requestTranslation(text) {
+            const response = await fetch(TRANSLATE_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+                body: new URLSearchParams({ q: text })
+            });
+            if (!response.ok) throw new Error(`번역 요청 실패 (HTTP ${response.status})`);
+            const data = await response.json();
+            if (!Array.isArray(data?.[0])) return text;
+            return data[0].map(part => (Array.isArray(part) && typeof part[0] === 'string') ? part[0] : '').join('');
+        }
+
+        // Translate strings in newline-joined batches and store them in the cache.
+        async function translateStrings(strings) {
+            const batches = [];
+            let batch = [];
+            let length = 0;
+            strings.forEach(text => {
+                if (batch.length && length + text.length + 1 > TRANSLATE_BATCH_CHARS) {
+                    batches.push(batch);
+                    batch = [];
+                    length = 0;
+                }
+                batch.push(text);
+                length += text.length + 1;
+            });
+            if (batch.length) batches.push(batch);
+
+            let next = 0;
+            async function worker() {
+                while (next < batches.length) {
+                    const current = batches[next++];
+                    const lines = (await requestTranslation(current.join('\n'))).split('\n');
+                    if (lines.length === current.length) {
+                        current.forEach((text, i) => translationCache.set(text, lines[i].trim()));
+                    } else {
+                        // The service merged or split lines: translate this batch one by one.
+                        for (const text of current) {
+                            translationCache.set(text, (await requestTranslation(text)).trim());
+                        }
+                    }
+                }
+            }
+            await Promise.all(Array.from({ length: Math.min(TRANSLATE_CONCURRENCY, batches.length) }, worker));
+        }
+
+        function collectTranslatableText(root) {
+            const items = [];
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+                acceptNode(node) {
+                    if (!/\p{L}/u.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
+                    if (node.parentElement?.closest(TRANSLATE_SKIP)) return NodeFilter.FILTER_REJECT;
+                    return NodeFilter.FILTER_ACCEPT;
+                }
+            });
+            while (walker.nextNode()) {
+                const node = walker.currentNode;
+                const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(node.nodeValue);
+                items.push({ node, lead, trail, key: core.replace(/\s+/g, ' ') });
+            }
+            return items;
+        }
+
+        // The translated copy lives in the same document, so its ids and
+        // in-page links get a prefix to stay unique and still work.
+        function prefixIds(root) {
+            root.querySelectorAll('[id]').forEach(el => { el.id = `en-${el.id}`; });
+            root.querySelectorAll('a[href^="#"]').forEach(link => {
+                const target = link.getAttribute('href').slice(1);
+                if (target) link.setAttribute('href', `#en-${target}`);
+            });
+            ['aria-describedby', 'aria-labelledby'].forEach(attr => {
+                root.querySelectorAll(`[${attr}]`).forEach(el => {
+                    el.setAttribute(attr, el.getAttribute(attr).split(/\s+/).filter(Boolean).map(id => `en-${id}`).join(' '));
+                });
+            });
+        }
+
+        function setTranslateStatus(text) {
+            translateStatus.textContent = text;
+        }
+
+        async function translatePreview() {
+            clearTimeout(translateTimer);
+            translateTimer = null;
+            const generation = ++translateGeneration;
+            if (!hasMarked || !hasPurify) {
+                translated.replaceChildren();
+                setTranslateStatus('번역 불가');
+                return;
+            }
+
+            const clone = preview.cloneNode(true);
+            clone.querySelectorAll('.code-copy-btn').forEach(button => button.remove());
+            const items = collectTranslatableText(clone);
+            const pending = [...new Set(items.map(item => item.key))].filter(key => !translationCache.has(key));
+
+            if (pending.length) {
+                setTranslateStatus('번역 중…');
+                try {
+                    await translateStrings(pending);
+                } catch (error) {
+                    if (generation !== translateGeneration) return;
+                    console.error('Translation failed:', error);
+                    if (translateStatus.textContent !== '번역 실패') {
+                        showToast("번역에 실패했습니다. 잠시 후 '다시 번역'을 눌러 주세요");
+                    }
+                    setTranslateStatus('번역 실패');
+                    return;
+                }
+                if (generation !== translateGeneration) return;
+            }
+
+            items.forEach(({ node, lead, trail, key }) => {
+                let text = translationCache.get(key);
+                // Korean attaches particles to inline elements (**굵게**도) without
+                // spaces; English needs a space at those element boundaries.
+                if (!lead && node.previousSibling?.nodeType === Node.ELEMENT_NODE && /^[\p{L}\p{N}(]/u.test(text)) text = ` ${text}`;
+                if (!trail && node.nextSibling?.nodeType === Node.ELEMENT_NODE && node.nextSibling.nodeName !== 'BR' && /[\p{L}\p{N},.;:!?)]$/u.test(text)) text = `${text} `;
+                node.nodeValue = lead + text + trail;
+            });
+            prefixIds(clone);
+            translated.replaceChildren(...clone.childNodes);
+            // The translation's height changed: realign it with the original.
+            syncScroll(preview);
+            addCopyButtons(translated);
+            setTranslateStatus('');
+        }
+
+        document.getElementById('retranslate-btn').addEventListener('click', () => {
+            translationCache.clear();
+            translatePreview();
+        });
+
+        // Rendering (Marked + KaTeX + Highlight.js) and saving are debounced while typing.
+        function schedulePreview() {
+            clearTimeout(previewTimer);
+            previewTimer = setTimeout(updatePreview, 120);
+        }
+        editor.addEventListener('input', schedulePreview);
+        // Flush a pending save when the page is hidden or closed.
+        window.addEventListener('pagehide', () => { if (previewTimer) updatePreview(); });
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden' && previewTimer) updatePreview();
+        });
+
+        function copyText(text) {
+            return Promise.resolve().then(() => navigator.clipboard.writeText(text));
+        }
+
+        // Replace the whole document as one undoable edit when the browser allows it.
+        function replaceRange(from, to, text) {
+            text = text.replace(/\r\n?/g, '\n'); // textareas store LF only
+            editor.focus({ preventScroll: true });
+            editor.setSelectionRange(from, to);
+            const expected = editor.value.slice(0, from) + text + editor.value.slice(to);
+            let inserted = false;
+            try {
+                inserted = text
+                    ? document.execCommand('insertText', false, text)
+                    : (from === to || document.execCommand('delete'));
+            } catch (e) { /* fall back below */ }
+            if (!inserted || editor.value !== expected) {
+                editor.value = expected;
+                editor.setSelectionRange(from + text.length, from + text.length);
+            }
+        }
+
+        // The document cannot be edited on screen, so a dropped file simply
+        // replaces it (nothing unsaved can be lost).
+        function replaceDocument(text) {
+            const previousFocus = document.activeElement;
+            replaceRange(0, editor.value.length, text);
+            updatePreview();
+            if (previousFocus !== editor) {
+                editor.blur();
+                previousFocus?.focus?.({ preventScroll: true });
+            }
+        }
+
+        function resetEditorAndPreviewScroll() {
+            editor.scrollTop = 0;
+            preview.scrollTop = 0;
+            translated.scrollTop = 0;
+            window.scrollTo(0, 0);
+        }
+
+        // Drag & drop Markdown import
+        let dragDepth = 0;
+        const markdownFilePattern = /\.(md|markdown|mdown|mkdn)$/i;
+
+        function isFileDrag(e) {
+            return e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
+        }
+
+        function isMarkdownFile(file) {
+            return markdownFilePattern.test(file.name) || file.type === 'text/markdown';
+        }
+
+        function showDropOverlay() {
+            document.body.classList.add('drag-over');
+            dropOverlay.setAttribute('aria-hidden', 'false');
+        }
+
+        function hideDropOverlay() {
+            document.body.classList.remove('drag-over');
+            dropOverlay.setAttribute('aria-hidden', 'true');
+        }
+
+        function readMarkdownFile(file) {
+            if (!isMarkdownFile(file)) {
+                showToast('Markdown 파일(.md, .markdown)만 열 수 있습니다');
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = () => {
+                replaceDocument(reader.result);
+                setDocumentName(file.name);
+                editor.setSelectionRange(0, 0);
+                resetEditorAndPreviewScroll();
+                showToast(`${file.name} 파일을 불러왔습니다`, { top: true });
+            };
+            reader.onerror = () => {
+                showToast('파일을 읽는 중 오류가 발생했습니다');
+            };
+            reader.readAsText(file);
+        }
+
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            document.addEventListener(eventName, (e) => {
+                if (!isFileDrag(e)) return;
+                e.preventDefault();
+                e.stopPropagation();
+            });
+        });
+
+        document.addEventListener('dragenter', (e) => {
+            if (!isFileDrag(e)) return;
+            dragDepth += 1;
+            showDropOverlay();
+        });
+
+        document.addEventListener('dragover', (e) => {
+            if (!isFileDrag(e)) return;
+            e.dataTransfer.dropEffect = 'copy';
+        });
+
+        document.addEventListener('dragleave', (e) => {
+            if (!isFileDrag(e)) return;
+            dragDepth = Math.max(0, dragDepth - 1);
+            if (dragDepth === 0) hideDropOverlay();
+        });
+
+        document.addEventListener('drop', (e) => {
+            if (!isFileDrag(e)) return;
+            dragDepth = 0;
+            hideDropOverlay();
+
+            const files = e.dataTransfer ? Array.from(e.dataTransfer.files) : [];
+            if (!files.length) return;
+
+            if (files.length > 1) {
+                showToast('한 번에 하나의 Markdown 파일만 열 수 있습니다');
+                return;
+            }
+
+            readMarkdownFile(files[0]);
+        });
+
+        // Load saved content (an empty saved document is restored as empty)
+        const savedContent = storageGet('markdown-content');
+        if (savedContent !== null) {
+            setDocumentName(storageGet('markdown-filename'));
+            editor.value = savedContent;
+            updatePreview();
+        }
+
+        // Sample document shown on first visit
+        const templates = {
+            all: `# Markdown 전체 문법 예제
+
+## 제목 (Headings)
+
+# H1 제목
+## H2 제목
+### H3 제목
+#### H4 제목
+##### H5 제목
+###### H6 제목
+
+---
+
+## 텍스트 스타일
+
+**굵은 텍스트** 또는 __굵은 텍스트__
+
+*기울임 텍스트* 또는 _기울임 텍스트_
+
+~~취소선 텍스트~~
+
+**_굵고 기울임_**
+
+---
+
+## 목록
+
+### 순서 없는 목록
+
+- 항목 1
+- 항목 2
+  - 중첩 항목 2.1
+  - 중첩 항목 2.2
+- 항목 3
+
+### 순서 있는 목록
+
+1. 첫 번째
+2. 두 번째
+3. 세 번째
+
+### 체크박스
+
+- [x] 완료된 항목
+- [ ] 미완료 항목
+- [ ] 또 다른 항목
+
+---
+
+## 링크와 이미지
+
+[링크 텍스트](https://github.com)
+
+[제목 있는 링크](https://github.com "GitHub")
+
+![대체 텍스트](https://via.placeholder.com/150)
+
+---
+
+## 인용문
+
+> 인용문입니다.
+> 여러 줄도 가능합니다.
+
+> 중첩 인용문
+>> 한 단계 더 깊은 인용
+
+---
+
+## 코드
+
+인라인 \`코드\` 예제
+
+\`\`\`javascript
+// JavaScript 코드 블록
+function greeting(name) {
+    return \`Hello, \${name}!\`;
+}
+console.log(greeting('World'));
+\`\`\`
+
+\`\`\`python
+# Python 코드 블록
+def greeting(name):
+    return f"Hello, {name}!"
+
+print(greeting("World"))
+\`\`\`
+
+\`\`\`css
+/* CSS 코드 블록 */
+.container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+\`\`\`
+
+---
+
+## 테이블
+
+| 헤더 1 | 헤더 2 | 헤더 3 |
+|--------|:------:|-------:|
+| 왼쪽 | 가운데 | 오른쪽 |
+| 정렬 | 정렬 | 정렬 |
+| 예제 | 예제 | 예제 |
+
+---
+
+## 수평선
+
+위의 구분선 (---)
+
+***
+
+또 다른 구분선 (***)
+
+---
+
+*GitHub Flavored Markdown (GFM) 지원*`
+        };
+
+        // Theme follows the system light/dark setting.
+        const systemThemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
+        function applyTheme(theme) {
+            const isDark = theme === 'dark';
+            html.dataset.theme = theme;
+            html.style.colorScheme = theme;
+            document.getElementById('hljs-theme-light').disabled = isDark;
+            document.getElementById('hljs-theme-dark').disabled = !isDark;
+        }
+        systemThemeQuery.addEventListener?.('change', (event) => {
+            applyTheme(event.matches ? 'dark' : 'light');
+        });
+
+        // Toast notification
+        let toastTimer = null;
+        function showToast(message, { top = false } = {}) {
+            const existing = document.querySelector('.toast');
+            if (existing) existing.remove();
+            clearTimeout(toastTimer);
+
+            const toast = document.createElement('div');
+            toast.className = 'toast';
+            toast.setAttribute('aria-hidden', 'true'); // announced via #toast-live
+            if (top) toast.classList.add('toast-top');
+            toast.textContent = message;
+            document.body.appendChild(toast);
+            document.getElementById('toast-live').textContent = message;
+            toastTimer = setTimeout(() => {
+                toast.remove();
+                document.getElementById('toast-live').textContent = '';
+            }, 2000);
+        }
+
+        // Markdown wrap helper
+        function wrapSelection(before, after) {
+            const start = editor.selectionStart;
+            const end = editor.selectionEnd;
+            const selected = editor.value.substring(start, end);
+            const replacement = before + selected + after;
+            replaceRange(start, end, replacement);
+            if (selected) {
+                editor.setSelectionRange(start, start + replacement.length);
+            } else {
+                editor.setSelectionRange(start + before.length, start + before.length);
+            }
+            updatePreview();
+        }
+
+        // Indent (or outdent) every line touched by [start, end).
+        // Returns the replaced range, its new text and the new selection.
+        function indentLines(value, start, end, outdent) {
+            const INDENT = '    ';
+            const from = value.lastIndexOf('\n', start - 1) + 1;
+            // A selection ending right after a newline does not include the next line.
+            const lastPos = end > start && value[end - 1] === '\n' ? end - 1 : end;
+            let to = value.indexOf('\n', lastPos);
+            if (to === -1) to = value.length;
+            const lines = value.slice(from, to).split('\n');
+            const lineStarts = [];
+            const changes = [];
+            let pos = from;
+            const newLines = lines.map(line => {
+                lineStarts.push(pos);
+                pos += line.length + 1;
+                if (outdent) {
+                    const removed = line.startsWith('\t') ? 1 : line.match(/^ {0,4}/)[0].length;
+                    changes.push(-removed);
+                    return line.slice(removed);
+                }
+                const add = start === end || line.length ? INDENT.length : 0;
+                changes.push(add);
+                return add ? INDENT + line : line;
+            });
+            const map = (p, keepLineStart) => {
+                if (p > to) return p + changes.reduce((a, b) => a + b, 0);
+                let i = lineStarts.length - 1;
+                while (i > 0 && lineStarts[i] > p) i--;
+                let shift = 0;
+                for (let j = 0; j < i; j++) shift += changes[j];
+                const col = p - lineStarts[i];
+                if (changes[i] < 0) return lineStarts[i] + shift + Math.max(0, col + changes[i]);
+                if (keepLineStart && col === 0) return lineStarts[i] + shift;
+                return p + shift + changes[i];
+            };
+            return {
+                from,
+                to,
+                text: newLines.join('\n'),
+                selectionStart: map(start, start !== end),
+                selectionEnd: map(end, false)
+            };
+        }
+
+        // Esc then Tab leaves the editor, so Tab indentation is not a keyboard trap.
+        let tabLeavesEditor = false;
+        editor.addEventListener('blur', () => { tabLeavesEditor = false; });
+
+        // Keyboard shortcuts
+        editor.addEventListener('keydown', (e) => {
+            const mod = e.metaKey || e.ctrlKey;
+
+            if (e.isComposing || e.keyCode === 229) return; // IME composition (e.g. Korean)
+
+            if (e.key === 'Escape') {
+                tabLeavesEditor = true;
+                return;
+            }
+            if (e.key === 'Tab' && tabLeavesEditor) {
+                tabLeavesEditor = false;
+                return; // default focus navigation
+            }
+            if (e.key !== 'Shift') tabLeavesEditor = false;
+
+            if (e.key === 'Tab' && !mod && !e.altKey) {
+                e.preventDefault();
+                const start = editor.selectionStart;
+                const end = editor.selectionEnd;
+                if (start === end && !e.shiftKey) {
+                    replaceRange(start, end, '    ');
+                } else {
+                    const result = indentLines(editor.value, start, end, e.shiftKey);
+                    if (result.text !== editor.value.slice(result.from, result.to)) {
+                        replaceRange(result.from, result.to, result.text);
+                    }
+                    editor.setSelectionRange(result.selectionStart, result.selectionEnd);
+                }
+                updatePreview();
+                return;
+            }
+
+            if (mod && e.key === 'b') { e.preventDefault(); wrapSelection('**', '**'); }
+            if (mod && e.key === 'i') { e.preventDefault(); wrapSelection('*', '*'); }
+            if (mod && e.key === 'k') { e.preventDefault(); wrapSelection('[', '](url)'); }
+        });
+
+
+        // Initial preview
+        if (savedContent === null) {
+            editor.value = templates.all;
+            updatePreview();
+        }
+
+        if (missingLibraries.length) {
+            showToast(`일부 라이브러리를 불러오지 못했습니다: ${missingLibraries.join(', ')}`);
+        }
+    </script>
+</body>
+</html>
