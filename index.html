@@ -450,6 +450,12 @@
             vertical-align: middle;
         }
 
+        /* Selection in one pane, mirrored onto the other pane. */
+        ::highlight(mirror-selection) {
+            background-color: Highlight;
+            color: HighlightText;
+        }
+
         /* Drag & drop markdown import */
         .drop-overlay {
             position: fixed;
@@ -828,6 +834,82 @@
             });
         }
         scrollGroup.forEach(pane => pane.addEventListener('scroll', () => syncScroll(pane)));
+
+        // Mirror a text selection made in one pane onto the other pane.
+        // The translation is a clone of the original whose text nodes were
+        // rewritten in place, so both panes share the same node tree: each
+        // selection end is found by its child-index path and moved to the same
+        // relative position in the matching text node, then widened to whole
+        // words. The mirror is drawn with the CSS Custom Highlight API, so the
+        // real selection (and copying it) is left alone.
+        const MIRROR_HIGHLIGHT = 'mirror-selection';
+        const canMirrorSelection = typeof Highlight !== 'undefined' && typeof CSS !== 'undefined' && 'highlights' in CSS;
+        const isWordChar = ch => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
+
+        function nodePath(root, node) {
+            const path = [];
+            while (node && node !== root) {
+                const parent = node.parentNode;
+                if (!parent) return null;
+                path.unshift(Array.prototype.indexOf.call(parent.childNodes, node));
+                node = parent;
+            }
+            return node === root ? path : null;
+        }
+
+        function nodeAtPath(root, path) {
+            let node = root;
+            for (const index of path) {
+                node = node.childNodes[index];
+                if (!node) return null;
+            }
+            return node;
+        }
+
+        // Map one selection end (container + offset) from one pane to the other.
+        function mapBoundary(sourceRoot, targetRoot, container, offset, isEnd) {
+            const path = nodePath(sourceRoot, container);
+            if (!path) return null;
+            const target = nodeAtPath(targetRoot, path);
+            if (!target || target.nodeType !== container.nodeType) return null;
+            if (container.nodeType !== Node.TEXT_NODE) {
+                return [target, Math.min(offset, target.childNodes.length)];
+            }
+            const sourceLength = container.nodeValue.length;
+            const text = target.nodeValue;
+            let mapped = sourceLength ? Math.round(offset / sourceLength * text.length) : 0;
+            mapped = Math.max(0, Math.min(text.length, mapped));
+            if (isEnd) {
+                while (mapped < text.length && isWordChar(text[mapped - 1]) && isWordChar(text[mapped])) mapped++;
+            } else {
+                while (mapped > 0 && isWordChar(text[mapped - 1]) && isWordChar(text[mapped])) mapped--;
+            }
+            return [target, mapped];
+        }
+
+        function updateMirrorSelection() {
+            if (!canMirrorSelection) return;
+            CSS.highlights.delete(MIRROR_HIGHLIGHT);
+            const selection = document.getSelection();
+            if (!selection || selection.isCollapsed || !selection.rangeCount) return;
+            const range = selection.getRangeAt(0);
+            const source = scrollGroup.find(pane => pane.contains(range.startContainer) && pane.contains(range.endContainer));
+            if (!source) return;
+            const target = scrollGroup.find(pane => pane !== source);
+            const start = mapBoundary(source, target, range.startContainer, range.startOffset, false);
+            const end = mapBoundary(source, target, range.endContainer, range.endOffset, true);
+            if (!start || !end) return;
+            const mirror = document.createRange();
+            try {
+                mirror.setStart(...start);
+                mirror.setEnd(...end);
+            } catch (e) {
+                return;
+            }
+            if (!mirror.collapsed) CSS.highlights.set(MIRROR_HIGHLIGHT, new Highlight(mirror));
+        }
+        document.addEventListener('selectionchange', updateMirrorSelection);
+
         const dropOverlay = document.getElementById('drop-overlay');
 
         let previewTimer = null;
@@ -1129,6 +1211,8 @@
             // The translation's height changed: realign it with the original.
             syncScroll(preview);
             addCopyButtons(translated);
+            // The old mirrored range pointed into the replaced nodes.
+            updateMirrorSelection();
             if (failure) {
                 setTranslateStatus(`일부 번역 실패 (${describeTranslateError(failure)})`, "번역하지 못한 문장은 원문으로 표시됩니다. 잠시 후 '다시 번역'을 눌러 주세요");
             } else {
