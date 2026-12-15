@@ -59,6 +59,7 @@
             --table-border: #888;
             --table-alt-bg: white;
             --overlay-bg: rgba(255, 255, 255, 0.8);
+            --hover-bg: #fff6cc;
         }
 
         :root[data-theme="dark"] {
@@ -79,6 +80,7 @@
             --table-border: #888;
             --table-alt-bg: #161616;
             --overlay-bg: rgba(22, 22, 22, 0.8);
+            --hover-bg: #2e2a1a;
         }
 
         * {
@@ -165,9 +167,9 @@
         }
         .translate-status:empty { display: none; }
 
-        #editor-panel .panel-header { gap: 12px; }
-        #editor-panel .panel-title { flex: 1; min-width: 0; }
-        #editor-panel .panel-actions { flex-shrink: 0; }
+        :is(#editor-panel, #preview-panel) .panel-header { gap: 12px; }
+        :is(#editor-panel, #preview-panel) .panel-title { flex: 1; min-width: 0; }
+        :is(#editor-panel, #preview-panel) .panel-actions { flex-shrink: 0; }
         .document-name {
             min-width: 0;
             overflow: hidden;
@@ -456,6 +458,11 @@
             color: HighlightText;
         }
 
+        /* Hovered block and its counterpart in the other pane. */
+        .preview .mirror-hover {
+            background-color: var(--hover-bg);
+        }
+
         /* Drag & drop markdown import */
         .drop-overlay {
             position: fixed;
@@ -644,6 +651,10 @@
                     <div class="panel-title">
                         <span class="document-name" id="preview-document-name" title="제목 없는 문서">제목 없는 문서</span>
                     </div>
+                    <div class="panel-actions">
+                        <button class="panel-btn" id="open-file-btn" type="button" title="Markdown 파일 열기 (붙여넣기 Ctrl+V / ⌘V로도 열 수 있음)">열기</button>
+                        <input type="file" id="file-input" accept=".md,.markdown,.mdown,.mkdn,text/markdown" hidden>
+                    </div>
                 </div>
                 <div class="preview" id="preview"></div>
             </div>
@@ -670,7 +681,7 @@
         <div class="drop-overlay-content">
             <span class="drop-overlay-icon"></span>
             <div class="drop-overlay-title">Markdown 파일을 놓으면 바로 열립니다</div>
-            <div class="drop-overlay-description">.md, .markdown 파일을 읽어 원본과 영어 번역본으로 바로 보여 줍니다.</div>
+            <div class="drop-overlay-description">.md, .markdown 파일을 읽어 원본과 영어 번역본으로 바로 보여 줍니다. '열기' 버튼이나 붙여넣기(Ctrl+V / ⌘V)로도 열 수 있습니다.</div>
         </div>
     </div>
 
@@ -812,12 +823,93 @@
         }
         const preview = document.getElementById('preview');
         const translated = document.getElementById('translated');
-        // Keep the original and the translation at the same scroll progress.
+        // --- Matching the two panes block by block ---
+        // The translation is a clone of the original in which only inline
+        // content (text, bold, links...) was rewritten, so both panes keep the
+        // same block elements (paragraphs, list items, headings, cells...) in
+        // the same order. Scrolling, selection and hover use that to find the
+        // counterpart of any block in the other pane.
+        const INLINE_TAGS = new Set(['A', 'ABBR', 'B', 'BDI', 'BDO', 'BR', 'BUTTON', 'CITE', 'CODE', 'DATA', 'DEL', 'DFN', 'EM', 'I', 'IMG', 'INPUT', 'INS', 'KBD', 'LABEL', 'MARK', 'Q', 'RP', 'RT', 'RUBY', 'S', 'SAMP', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'SVG', 'TIME', 'U', 'VAR', 'WBR']);
+        const isBlockElement = node => node?.nodeType === Node.ELEMENT_NODE && !INLINE_TAGS.has(node.tagName.toUpperCase());
+        const blockChildren = el => Array.from(el.children).filter(isBlockElement);
+        const blocksOf = pane => Array.from(pane.querySelectorAll('*')).filter(isBlockElement);
+
+        // The innermost block element holding a node, or null outside any block.
+        function ownerBlock(pane, node) {
+            let el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+            while (el && el !== pane && !isBlockElement(el)) el = el.parentElement;
+            return el && el !== pane && pane.contains(el) ? el : null;
+        }
+
+        // Text nodes whose innermost block is `block` (nested blocks excluded).
+        function ownedTextNodes(pane, block) {
+            const nodes = [];
+            const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
+                acceptNode: node => (!node.parentElement.closest('.code-copy-btn') && ownerBlock(pane, node) === block)
+                    ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT
+            });
+            while (walker.nextNode()) nodes.push(walker.currentNode);
+            return nodes;
+        }
+
+        function counterpartBlock(sourcePane, targetPane, block) {
+            const index = blocksOf(sourcePane).indexOf(block);
+            const match = index >= 0 ? blocksOf(targetPane)[index] : null;
+            return match && match.tagName === block.tagName ? match : null;
+        }
+
+        // Keep the original and the translation showing the same place.
+        // The block at the top of the scrolled pane, and how far into it (up to
+        // the next block) the view is, is matched to the same spot of the
+        // counterpart block; tall blocks such as long lists are refined through
+        // their child blocks. If the panes differ in structure (translation not
+        // ready yet), the scroll progress of the whole document is used instead.
         // The pane being scrolled leads; scroll events from the pane it moves
         // are ignored until scrolling has been idle briefly, so nothing echoes back.
         const scrollGroup = [preview, translated];
         let scrollLeader = null;
         let scrollLeaderTimer = null;
+
+        function blockTop(pane, el) {
+            return el.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientTop + pane.scrollTop;
+        }
+
+        function mapScrollTop(source, target) {
+            const viewTop = source.scrollTop;
+            let sourceParent = source;
+            let targetParent = target;
+            let sourceEnd = source.scrollHeight;
+            let targetEnd = target.scrollHeight;
+            for (let depth = 0; depth < 8; depth++) {
+                const sourceBlocks = blockChildren(sourceParent);
+                const targetBlocks = blockChildren(targetParent);
+                if (!sourceBlocks.length || sourceBlocks.length !== targetBlocks.length) return null;
+                const sourceTops = sourceBlocks.map(el => blockTop(source, el));
+                let i = 0;
+                while (i + 1 < sourceTops.length && sourceTops[i + 1] <= viewTop) i++;
+                const sourceBlock = sourceBlocks[i];
+                const targetBlock = targetBlocks[i];
+                if (sourceBlock.tagName !== targetBlock.tagName) return null;
+                const sourceHeight = sourceBlock.getBoundingClientRect().height;
+                const nested = blockChildren(sourceBlock);
+                if (viewTop >= sourceTops[i] && sourceHeight > source.clientHeight / 2 && nested.length) {
+                    sourceParent = sourceBlock;
+                    targetParent = targetBlock;
+                    sourceEnd = sourceTops[i] + sourceHeight;
+                    targetEnd = blockTop(target, targetBlock) + targetBlock.getBoundingClientRect().height;
+                    continue;
+                }
+                const sourceStart = sourceTops[i];
+                const sourceNext = i + 1 < sourceBlocks.length ? sourceTops[i + 1] : sourceEnd;
+                const targetStart = blockTop(target, targetBlock);
+                const targetNext = i + 1 < targetBlocks.length ? blockTop(target, targetBlocks[i + 1]) : targetEnd;
+                if (viewTop < sourceStart) return targetStart - (sourceStart - viewTop);
+                const fraction = sourceNext > sourceStart ? Math.min(1, (viewTop - sourceStart) / (sourceNext - sourceStart)) : 0;
+                return targetStart + fraction * (targetNext - targetStart);
+            }
+            return null;
+        }
+
         function syncScroll(source) {
             if (scrollLeader && scrollLeader !== source) return;
             scrollLeader = source;
@@ -829,62 +921,161 @@
             const progress = Math.max(0, Math.min(1, source.scrollTop / sourceRange));
             scrollGroup.forEach(target => {
                 if (target === source) return;
-                const next = progress * Math.max(0, target.scrollHeight - target.clientHeight);
+                const targetRange = Math.max(0, target.scrollHeight - target.clientHeight);
+                let next = mapScrollTop(source, target);
+                if (next === null) {
+                    next = progress * targetRange;
+                } else {
+                    // Near the end, ease toward the target's own end so both
+                    // panes reach the bottom together.
+                    const remaining = sourceRange - source.scrollTop;
+                    if (remaining < source.clientHeight) {
+                        const weight = 1 - remaining / source.clientHeight;
+                        next += weight * (targetRange - next);
+                    }
+                }
+                next = Math.max(0, Math.min(targetRange, next));
                 if (Math.abs(target.scrollTop - next) >= 1) target.scrollTop = next;
             });
         }
         scrollGroup.forEach(pane => pane.addEventListener('scroll', () => syncScroll(pane)));
 
         // Mirror a text selection made in one pane onto the other pane.
-        // The translation is a clone of the original whose text nodes were
-        // rewritten in place, so both panes share the same node tree: each
-        // selection end is found by its child-index path and moved to the same
-        // relative position in the matching text node, then widened to whole
-        // words. The mirror is drawn with the CSS Custom Highlight API, so the
-        // real selection (and copying it) is left alone.
+        // Each selection end is placed at the same relative position in the
+        // text of the counterpart link, bold text or block, then widened to
+        // whole words. The mirror
+        // is drawn with the CSS Custom Highlight API, so the real selection (and
+        // copying it) is left alone.
         const MIRROR_HIGHLIGHT = 'mirror-selection';
         const canMirrorSelection = typeof Highlight !== 'undefined' && typeof CSS !== 'undefined' && 'highlights' in CSS;
         const isWordChar = ch => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
 
-        function nodePath(root, node) {
-            const path = [];
-            while (node && node !== root) {
-                const parent = node.parentNode;
-                if (!parent) return null;
-                path.unshift(Array.prototype.indexOf.call(parent.childNodes, node));
-                node = parent;
-            }
-            return node === root ? path : null;
-        }
-
-        function nodeAtPath(root, path) {
-            let node = root;
-            for (const index of path) {
-                node = node.childNodes[index];
-                if (!node) return null;
-            }
+        function lastDescendant(node) {
+            while (node.lastChild) node = node.lastChild;
             return node;
         }
 
-        // Map one selection end (container + offset) from one pane to the other.
-        function mapBoundary(sourceRoot, targetRoot, container, offset, isEnd) {
-            const path = nodePath(sourceRoot, container);
-            if (!path) return null;
-            const target = nodeAtPath(targetRoot, path);
-            if (!target || target.nodeType !== container.nodeType) return null;
-            if (container.nodeType !== Node.TEXT_NODE) {
-                return [target, Math.min(offset, target.childNodes.length)];
+        // Inline elements (bold, links, code...) get a number when the original
+        // is rendered; the translation is cloned from it, so the same bold or
+        // link carries the same number in both panes even if the translation
+        // moved it within the sentence.
+        function markSegments(root) {
+            let count = 0;
+            root.querySelectorAll('*').forEach(el => {
+                if (isBlockElement(el) || el.parentElement.closest('.katex, .code-copy-btn')) return;
+                el.dataset.seg = String(++count);
+            });
+        }
+
+        // The innermost numbered inline element holding a node, else its block.
+        function ownerSegment(pane, node) {
+            const block = ownerBlock(pane, node);
+            if (!block) return null;
+            let el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+            while (el && el !== block && !el.hasAttribute('data-seg')) el = el.parentElement;
+            return el;
+        }
+
+        function segmentTextNodes(pane, segment) {
+            const nodes = [];
+            const walker = document.createTreeWalker(segment, NodeFilter.SHOW_TEXT, {
+                acceptNode: node => (!node.parentElement.closest('.code-copy-btn') && ownerSegment(pane, node) === segment)
+                    ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT
+            });
+            while (walker.nextNode()) nodes.push(walker.currentNode);
+            return nodes;
+        }
+
+        function counterpartSegment(sourcePane, targetPane, segment) {
+            if (!segment.hasAttribute('data-seg')) return counterpartBlock(sourcePane, targetPane, segment);
+            const match = targetPane.querySelector(`[data-seg="${segment.dataset.seg}"]`);
+            return match && match.tagName === segment.tagName ? match : null;
+        }
+
+        // Turn a range boundary into a position inside a text node of a block.
+        // Whitespace between blocks belongs to no block and is stepped over.
+        function textPosition(pane, container, offset, isEnd) {
+            if (container.nodeType === Node.TEXT_NODE) {
+                if (ownerBlock(pane, container)) return [container, offset];
+                const index = Array.prototype.indexOf.call(container.parentNode.childNodes, container);
+                return textPosition(pane, container.parentNode, isEnd ? index : index + 1, isEnd);
             }
-            const sourceLength = container.nodeValue.length;
-            const text = target.nodeValue;
-            let mapped = sourceLength ? Math.round(offset / sourceLength * text.length) : 0;
-            mapped = Math.max(0, Math.min(text.length, mapped));
-            if (isEnd) {
-                while (mapped < text.length && isWordChar(text[mapped - 1]) && isWordChar(text[mapped])) mapped++;
-            } else {
-                while (mapped > 0 && isWordChar(text[mapped - 1]) && isWordChar(text[mapped])) mapped--;
+            const walker = document.createTreeWalker(pane, NodeFilter.SHOW_TEXT, {
+                acceptNode: node => (!node.parentElement.closest('.code-copy-btn') && ownerBlock(pane, node))
+                    ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT
+            });
+            let text = null;
+            if (!isEnd) {
+                const next = container.childNodes[offset];
+                walker.currentNode = next ?? lastDescendant(container);
+                if (next && walker.filter.acceptNode(next) === NodeFilter.FILTER_ACCEPT && next.nodeType === Node.TEXT_NODE) return [next, 0];
+                text = walker.nextNode();
+                return text ? [text, 0] : null;
             }
-            return [target, mapped];
+            const previous = container.childNodes[offset - 1];
+            walker.currentNode = previous ? lastDescendant(previous) : container;
+            const current = walker.currentNode;
+            text = previous && current.nodeType === Node.TEXT_NODE && walker.filter.acceptNode(current) === NodeFilter.FILTER_ACCEPT
+                ? current : walker.previousNode();
+            return text ? [text, text.nodeValue.length] : null;
+        }
+
+        // Map one selection end from one pane to the other: same relative
+        // position in the text of the counterpart segment, widened to a word.
+        function mapBoundary(sourcePane, targetPane, container, offset, isEnd) {
+            const position = textPosition(sourcePane, container, offset, isEnd);
+            if (!position) return null;
+            const [node, nodeOffset] = position;
+
+            // A selection from the very start (or to the very end) of a block
+            // covers the counterpart block from its start (or to its end), even
+            // if the translation reordered the pieces of the sentence.
+            const block = ownerBlock(sourcePane, node);
+            const blockNodes = ownedTextNodes(sourcePane, block);
+            const atBlockEdge = isEnd
+                ? node === blockNodes[blockNodes.length - 1] && nodeOffset >= node.nodeValue.trimEnd().length
+                : node === blockNodes[0] && node.nodeValue.slice(0, nodeOffset).trim() === '';
+            const targetBlock = atBlockEdge && counterpartBlock(sourcePane, targetPane, block);
+            if (targetBlock) {
+                const targetBlockNodes = ownedTextNodes(targetPane, targetBlock);
+                if (targetBlockNodes.length) {
+                    const edge = isEnd ? targetBlockNodes[targetBlockNodes.length - 1] : targetBlockNodes[0];
+                    return [edge, isEnd ? edge.nodeValue.length : 0];
+                }
+            }
+
+            const segment = ownerSegment(sourcePane, node);
+            const targetSegment = segment && counterpartSegment(sourcePane, targetPane, segment);
+            if (!targetSegment) return null;
+
+            let before = 0;
+            let total = 0;
+            segmentTextNodes(sourcePane, segment).forEach(text => {
+                if (text === node) before = total + nodeOffset;
+                total += text.nodeValue.length;
+            });
+            const targetNodes = segmentTextNodes(targetPane, targetSegment);
+            const targetTotal = targetNodes.reduce((sum, text) => sum + text.nodeValue.length, 0);
+            if (!targetNodes.length) return isEnd ? [targetSegment, targetSegment.childNodes.length] : [targetSegment, 0];
+            let wanted = total ? Math.round(before / total * targetTotal) : 0;
+
+            for (const text of targetNodes) {
+                const length = text.nodeValue.length;
+                // A start on a node boundary belongs to the next node, an end to this one.
+                if (isEnd ? wanted <= length : wanted < length) {
+                    let mapped = Math.max(0, wanted);
+                    const value = text.nodeValue;
+                    if (isEnd) {
+                        while (mapped < value.length && isWordChar(value[mapped - 1]) && isWordChar(value[mapped])) mapped++;
+                    } else {
+                        while (mapped > 0 && isWordChar(value[mapped - 1]) && isWordChar(value[mapped])) mapped--;
+                    }
+                    return [text, mapped];
+                }
+                wanted -= length;
+            }
+            const last = targetNodes[targetNodes.length - 1];
+            return [last, last.nodeValue.length];
         }
 
         function updateMirrorSelection() {
@@ -910,6 +1101,28 @@
         }
         document.addEventListener('selectionchange', updateMirrorSelection);
 
+        // Hovering a block shades it and its counterpart in the other pane.
+        let hoveredBlocks = [];
+        function clearHoverBlocks() {
+            hoveredBlocks.forEach(el => el.classList.remove('mirror-hover'));
+            hoveredBlocks = [];
+        }
+        function hoverBlock(pane, node) {
+            let block = ownerBlock(pane, node);
+            // Skip containers such as lists and tables: shade a block with text.
+            if (block && !block.matches('pre, .math-block') && !ownedTextNodes(pane, block).some(text => text.nodeValue.trim())) block = null;
+            if (block === hoveredBlocks[0]) return;
+            clearHoverBlocks();
+            if (!block) return;
+            const other = counterpartBlock(pane, scrollGroup.find(p => p !== pane), block);
+            hoveredBlocks = other ? [block, other] : [block];
+            hoveredBlocks.forEach(el => el.classList.add('mirror-hover'));
+        }
+        scrollGroup.forEach(pane => {
+            pane.addEventListener('mouseover', event => hoverBlock(pane, event.target));
+            pane.addEventListener('mouseleave', clearHoverBlocks);
+        });
+
         const dropOverlay = document.getElementById('drop-overlay');
 
         let previewTimer = null;
@@ -934,6 +1147,7 @@
             clearTimeout(previewTimer);
             previewTimer = null;
             const markdown = editor.value;
+            clearHoverBlocks();
             renderPreviewHtml(markdown);
 
             preview.querySelectorAll('table').forEach(table => {
@@ -977,6 +1191,7 @@
             preview.querySelectorAll('li input[type="checkbox"]').forEach(checkbox => {
                 checkbox.closest('li').classList.add('task-list-item');
             });
+            markSegments(preview);
             addCopyButtons(preview);
 
             // Save to localStorage; report a failure once instead of on every keystroke.
@@ -1119,21 +1334,125 @@
             if (firstError) throw firstError;
         }
 
+        function textItem(node) {
+            const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(node.nodeValue);
+            return { node, lead, trail, key: core.replace(/\s+/g, ' ') };
+        }
+
+        // Text nodes under `root` (or `root` itself) to translate one by one.
         function collectTranslatableText(root) {
+            const accept = node => /\p{L}/u.test(node.nodeValue) && !node.parentElement?.closest(TRANSLATE_SKIP);
+            if (root.nodeType === Node.TEXT_NODE) return accept(root) ? [textItem(root)] : [];
             const items = [];
             const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-                acceptNode(node) {
-                    if (!/\p{L}/u.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
-                    if (node.parentElement?.closest(TRANSLATE_SKIP)) return NodeFilter.FILTER_REJECT;
-                    return NodeFilter.FILTER_ACCEPT;
-                }
+                acceptNode: node => accept(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT
             });
-            while (walker.nextNode()) {
-                const node = walker.currentNode;
-                const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(node.nodeValue);
-                items.push({ node, lead, trail, key: core.replace(/\s+/g, ' ') });
-            }
+            while (walker.nextNode()) items.push(textItem(walker.currentNode));
             return items;
+        }
+
+        // A run is a stretch of text and inline elements inside one block, such
+        // as a paragraph's content. Each run is translated as one string in
+        // which inline elements become numbered markers (<x1>bold</x1>, and
+        // <x2/> for code or math that is kept as is), so a sentence is not cut
+        // apart at its formatting. A reply whose markers do not match is
+        // translated again text node by text node.
+        const RUN_MAX_CHARS = 4000;
+        const isOpaqueInline = el => el.matches(TRANSLATE_SKIP) || !/\p{L}/u.test(el.textContent);
+        const hasBlockInside = el => Array.from(el.querySelectorAll('*')).some(isBlockElement);
+
+        function collectRuns(container, runs = []) {
+            let run = [];
+            const flush = () => {
+                if (run.length) runs.push(run);
+                run = [];
+            };
+            Array.from(container.childNodes).forEach(child => {
+                const inline = child.nodeType === Node.TEXT_NODE
+                    || (child.nodeType === Node.ELEMENT_NODE && !isBlockElement(child) && (isOpaqueInline(child) || !hasBlockInside(child)));
+                if (inline) {
+                    run.push(child);
+                    return;
+                }
+                flush();
+                if (child.nodeType === Node.ELEMENT_NODE && !child.matches(TRANSLATE_SKIP)) collectRuns(child, runs);
+            });
+            flush();
+            return runs;
+        }
+
+        function serializeRun(nodes) {
+            const elements = [];
+            let withMarkers = '';
+            let plain = '';
+            const visit = node => {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    const text = node.nodeValue.replace(/\s+/g, ' ');
+                    withMarkers += text;
+                    plain += text;
+                    return;
+                }
+                if (node.nodeType !== Node.ELEMENT_NODE) return;
+                const id = elements.push(node);
+                if (isOpaqueInline(node)) {
+                    withMarkers += `<x${id}/>`;
+                    plain += ' ';
+                    return;
+                }
+                withMarkers += `<x${id}>`;
+                node.childNodes.forEach(visit);
+                withMarkers += `</x${id}>`;
+            };
+            nodes.forEach(visit);
+            const [, lead, key, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(withMarkers);
+            return { nodes, elements, key, lead, trail, plain };
+        }
+
+        // Rebuild a run from its translation, or return null if the markers in
+        // the reply are missing, repeated or badly nested.
+        function parseTranslatedRun(text, elements) {
+            const fragment = document.createDocumentFragment();
+            const stack = [{ node: fragment, id: 0 }];
+            const used = new Set();
+            const marker = /<\s*(\/?)\s*x\s*(\d+)\s*(\/?)\s*>/gi;
+            let last = 0;
+            let match;
+            while ((match = marker.exec(text))) {
+                if (match.index > last) stack[stack.length - 1].node.append(text.slice(last, match.index));
+                last = marker.lastIndex;
+                const id = Number(match[2]);
+                const original = elements[id - 1];
+                if (!original) return null;
+                if (match[1]) {
+                    if (stack.length < 2 || stack[stack.length - 1].id !== id) return null;
+                    stack.pop();
+                    continue;
+                }
+                if (used.has(id)) return null;
+                used.add(id);
+                if (isOpaqueInline(original)) {
+                    stack[stack.length - 1].node.append(original.cloneNode(true));
+                } else {
+                    if (match[3]) return null;
+                    const copy = original.cloneNode(false);
+                    stack[stack.length - 1].node.append(copy);
+                    stack.push({ node: copy, id });
+                }
+            }
+            if (last < text.length) stack[stack.length - 1].node.append(text.slice(last));
+            return stack.length === 1 && used.size === elements.length ? fragment : null;
+        }
+
+        // Korean attaches particles to inline elements (**굵게**도) without
+        // spaces; English needs a space at those element boundaries.
+        function spaceAroundInline(node) {
+            const isInlineNeighbor = el => el?.nodeType === Node.ELEMENT_NODE && !isBlockElement(el) && el.nodeName !== 'BR';
+            let text = node.nodeValue;
+            const previous = node.previousSibling;
+            const next = node.nextSibling;
+            if (isInlineNeighbor(previous) && /^[\p{L}\p{N}(]/u.test(text) && /[\p{L}\p{N}.,;:!?)]$/u.test(previous.textContent)) text = ` ${text}`;
+            if (isInlineNeighbor(next) && next.nodeName !== 'SUP' && /[\p{L}\p{N},.;:!?)]$/u.test(text) && /^[\p{L}\p{N}(]/u.test(next.textContent)) text = `${text} `;
+            node.nodeValue = text;
         }
 
         // The translated copy lives in the same document, so its ids and
@@ -1168,21 +1487,54 @@
 
             const clone = preview.cloneNode(true);
             clone.querySelectorAll('.code-copy-btn').forEach(button => button.remove());
-            const items = collectTranslatableText(clone);
-            const pending = [...new Set(items.map(item => item.key))].filter(key => !translationCache.has(key));
+            clone.querySelectorAll('.mirror-hover').forEach(el => el.classList.remove('mirror-hover'));
+            const runs = collectRuns(clone).map(serializeRun).filter(run => /\p{L}/u.test(run.plain));
+            const markedRuns = runs.filter(run => !/[<>]/.test(run.plain) && run.key.length <= RUN_MAX_CHARS);
+            const fallbackRuns = runs.filter(run => !markedRuns.includes(run));
 
             let failure = null;
-            if (pending.length) {
+            async function translateMissing(keys) {
+                const pending = [...new Set(keys)].filter(key => !translationCache.has(key));
+                if (!pending.length) return;
                 setTranslateStatus('번역 중…');
                 try {
                     await translateStrings(pending);
                 } catch (error) {
-                    failure = error;
+                    failure ??= error;
                 }
-                if (generation !== translateGeneration) return;
             }
 
-            const translatedCount = items.filter(item => translationCache.has(item.key)).length;
+            await translateMissing(markedRuns.map(run => run.key));
+            if (generation !== translateGeneration) return;
+
+            let translatedCount = 0;
+            const touched = [];
+            markedRuns.forEach(run => {
+                // Runs that could not be translated stay in the original language.
+                if (!translationCache.has(run.key)) return;
+                const fragment = parseTranslatedRun(translationCache.get(run.key), run.elements);
+                if (!fragment) {
+                    fallbackRuns.push(run);
+                    return;
+                }
+                const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
+                while (walker.nextNode()) touched.push(walker.currentNode);
+                run.nodes[0].before(...[run.lead, fragment, run.trail].filter(part => part !== ''));
+                run.nodes.forEach(node => node.remove());
+                translatedCount++;
+            });
+
+            const items = fallbackRuns.flatMap(run => run.nodes.flatMap(collectTranslatableText));
+            await translateMissing(items.map(item => item.key));
+            if (generation !== translateGeneration) return;
+            items.forEach(({ node, lead, trail, key }) => {
+                if (!translationCache.has(key)) return;
+                node.nodeValue = lead + translationCache.get(key) + trail;
+                touched.push(node);
+                translatedCount++;
+            });
+            touched.forEach(node => { if (clone.contains(node)) spaceAroundInline(node); });
+
             if (failure) {
                 console.error('Translation failed:', failure);
                 const reason = describeTranslateError(failure);
@@ -1196,17 +1548,8 @@
                 if (!wasFailing) showToast(`일부 문장을 번역하지 못해 원문으로 표시합니다 (${reason})`);
             }
 
-            items.forEach(({ node, lead, trail, key }) => {
-                // Strings that could not be translated stay in the original language.
-                if (!translationCache.has(key)) return;
-                let text = translationCache.get(key);
-                // Korean attaches particles to inline elements (**굵게**도) without
-                // spaces; English needs a space at those element boundaries.
-                if (!lead && node.previousSibling?.nodeType === Node.ELEMENT_NODE && /^[\p{L}\p{N}(]/u.test(text)) text = ` ${text}`;
-                if (!trail && node.nextSibling?.nodeType === Node.ELEMENT_NODE && node.nextSibling.nodeName !== 'BR' && /[\p{L}\p{N},.;:!?)]$/u.test(text)) text = `${text} `;
-                node.nodeValue = lead + text + trail;
-            });
             prefixIds(clone);
+            clearHoverBlocks();
             translated.replaceChildren(...clone.childNodes);
             // The translation's height changed: realign it with the original.
             syncScroll(preview);
@@ -1359,6 +1702,33 @@
             }
 
             readMarkdownFile(files[0]);
+        });
+
+        // Open a file with the button (works on phones, where nothing can be dropped).
+        const fileInput = document.getElementById('file-input');
+        document.getElementById('open-file-btn').addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', () => {
+            if (fileInput.files.length) readMarkdownFile(fileInput.files[0]);
+            fileInput.value = ''; // let the same file be chosen again
+        });
+
+        // Pasting anywhere on the page opens the pasted Markdown (or .md file).
+        document.addEventListener('paste', (e) => {
+            if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable]')) return;
+            const files = Array.from(e.clipboardData?.files ?? []);
+            if (files.length) {
+                e.preventDefault();
+                readMarkdownFile(files[0]);
+                return;
+            }
+            const text = e.clipboardData?.getData('text/plain') ?? '';
+            if (!text.trim()) return;
+            e.preventDefault();
+            replaceDocument(text);
+            setDocumentName('붙여넣은 문서');
+            editor.setSelectionRange(0, 0);
+            resetEditorAndPreviewScroll();
+            showToast('붙여넣은 내용을 열었습니다', { top: true });
         });
 
         // Load saved content (an empty saved document is restored as empty)
