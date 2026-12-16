@@ -525,6 +525,49 @@
             color: var(--text-primary);
         }
 
+        /* Paste dialog */
+        .paste-dialog {
+            width: min(720px, calc(100% - 32px));
+            margin: auto;
+            padding: 16px;
+            background: var(--bg-card);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+        }
+        .paste-dialog::backdrop { background: var(--overlay-bg); }
+        .paste-dialog-form {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .paste-dialog-title {
+            font-size: 1rem;
+            font-weight: 600;
+        }
+        .paste-dialog-text {
+            width: 100%;
+            height: min(50vh, 420px);
+            padding: 12px;
+            resize: vertical;
+            background: var(--bg-editor);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            line-height: 1.6;
+        }
+        .paste-dialog-actions {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 8px;
+        }
+        .paste-dialog-hint {
+            margin-right: auto;
+            color: var(--text-muted);
+            font-size: 0.8rem;
+        }
+
         /* Toast */
         .toast {
             position: fixed;
@@ -652,7 +695,8 @@
                         <span class="document-name" id="preview-document-name" title="제목 없는 문서">제목 없는 문서</span>
                     </div>
                     <div class="panel-actions">
-                        <button class="panel-btn" id="open-file-btn" type="button" title="Markdown 파일 열기 (붙여넣기 Ctrl+V / ⌘V로도 열 수 있음)">열기</button>
+                        <button class="panel-btn" id="paste-text-btn" type="button" title="마크다운 글을 붙여넣어 열기">붙여넣기</button>
+                        <button class="panel-btn" id="open-file-btn" type="button" title="Markdown 파일 열기">열기</button>
                         <input type="file" id="file-input" accept=".md,.markdown,.mdown,.mkdn,text/markdown" hidden>
                     </div>
                 </div>
@@ -677,11 +721,23 @@
 
     <div class="visually-hidden" id="toast-live" role="status" aria-live="polite"></div>
 
+    <dialog class="paste-dialog" id="paste-dialog" aria-labelledby="paste-dialog-title">
+        <form method="dialog" class="paste-dialog-form">
+            <h2 class="paste-dialog-title" id="paste-dialog-title">글 붙여넣기</h2>
+            <textarea class="paste-dialog-text" id="paste-text" aria-labelledby="paste-dialog-title" placeholder="마크다운이나 일반 글을 여기에 붙여넣으세요 (Ctrl+V / ⌘V)"></textarea>
+            <div class="paste-dialog-actions">
+                <span class="paste-dialog-hint">Ctrl+Enter / ⌘Enter로 열기</span>
+                <button class="panel-btn" type="submit" value="cancel">취소</button>
+                <button class="panel-btn" type="submit" value="open" id="paste-open-btn">열기</button>
+            </div>
+        </form>
+    </dialog>
+
     <div class="drop-overlay" id="drop-overlay" aria-hidden="true">
         <div class="drop-overlay-content">
             <span class="drop-overlay-icon"></span>
             <div class="drop-overlay-title">Markdown 파일을 놓으면 바로 열립니다</div>
-            <div class="drop-overlay-description">.md, .markdown 파일을 읽어 원본과 영어 번역본으로 바로 보여 줍니다. '열기' 버튼이나 붙여넣기(Ctrl+V / ⌘V)로도 열 수 있습니다.</div>
+            <div class="drop-overlay-description">.md, .markdown 파일을 읽어 원본과 영어 번역본으로 바로 보여 줍니다. '열기'·'붙여넣기' 버튼으로도 열 수 있습니다.</div>
         </div>
     </div>
 
@@ -1712,6 +1768,39 @@
             fileInput.value = ''; // let the same file be chosen again
         });
 
+        function openPastedText(text) {
+            replaceDocument(text);
+            setDocumentName('붙여넣은 문서');
+            editor.setSelectionRange(0, 0);
+            resetEditorAndPreviewScroll();
+            showToast('붙여넣은 내용을 열었습니다', { top: true });
+        }
+
+        // The paste button opens a box to paste text into. Pasting on the page
+        // itself does not work everywhere (Safari and phones only paste into
+        // an editable field), so this is the way that always works.
+        const pasteDialog = document.getElementById('paste-dialog');
+        const pasteText = document.getElementById('paste-text');
+        document.getElementById('paste-text-btn').addEventListener('click', () => {
+            pasteText.value = '';
+            pasteDialog.returnValue = ''; // Esc keeps the last value otherwise
+            pasteDialog.showModal();
+            pasteText.focus();
+        });
+        pasteDialog.addEventListener('close', () => {
+            const text = pasteText.value;
+            pasteText.value = '';
+            if (pasteDialog.returnValue !== 'open') return;
+            if (text.trim()) openPastedText(text);
+            else showToast('붙여넣은 내용이 없습니다');
+        });
+        pasteText.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) {
+                e.preventDefault();
+                pasteDialog.close('open');
+            }
+        });
+
         // Pasting anywhere on the page opens the pasted Markdown (or .md file).
         document.addEventListener('paste', (e) => {
             if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable]')) return;
@@ -1724,11 +1813,7 @@
             const text = e.clipboardData?.getData('text/plain') ?? '';
             if (!text.trim()) return;
             e.preventDefault();
-            replaceDocument(text);
-            setDocumentName('붙여넣은 문서');
-            editor.setSelectionRange(0, 0);
-            resetEditorAndPreviewScroll();
-            showToast('붙여넣은 내용을 열었습니다', { top: true });
+            openPastedText(text);
         });
 
         // Load saved content (an empty saved document is restored as empty)
